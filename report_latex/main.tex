@@ -1,0 +1,391 @@
+\documentclass[UTF8,a4paper,12pt,fontset=fandol]{ctexart}
+
+% ==========================================
+% 1. 基础宏包
+% ==========================================
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+
+% ==========================================
+% 2. 页面设置
+% ==========================================
+\geometry{
+    a4paper,
+    left=1.2cm,
+    right=1cm,
+    top=2.5cm,
+    bottom=2.4cm
+}
+
+% 正文中文：Fandol 宋体（跨平台）
+% 正文英文：Times 风格字体
+\setmainfont[
+    Path=./fonts/,
+    Extension=.otf,
+    UprightFont=texgyretermes-regular,
+    BoldFont=texgyretermes-bold,
+    ItalicFont=texgyretermes-italic,
+    BoldItalicFont=texgyretermes-bolditalic
+]{TeX Gyre Termes}
+
+% 正文字号：小四（12pt）
+\AtBeginDocument{\zihao{-4}}
+
+% 1.5 倍行距
+\setstretch{1.2}
+
+% 段落设置
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0pt}
+
+% ==========================================
+% 3. 标题格式
+% ==========================================
+\ctexset{
+    section = {
+        format = \heiti\zihao{4},
+        beforeskip = 1.5ex,
+        afterskip = 1ex
+    },
+    subsection = {
+        format = \heiti\zihao{-4},
+        beforeskip = 1ex,
+        afterskip = 0.5ex
+    },
+    subsubsection = {
+        format = \heiti\zihao{-4},
+        beforeskip = 0.8ex,
+        afterskip = 0.4ex
+    }
+}
+
+% ==========================================
+% 4. 图表设置
+% ==========================================
+\captionsetup{
+    font=small,
+    labelfont=bf,
+    labelsep=quad
+}
+
+% ==========================================
+% 5. 代码设置
+% ==========================================
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    tabsize=4,
+    showstringspaces=false,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{teal},
+    xleftmargin=1em
+}
+
+% ==========================================
+% 6. 页眉页脚
+% ==========================================
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{实验报告}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ==========================================
+% 7. 超链接
+% ==========================================
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+% ==========================================
+% 正文开始
+% ==========================================
+\begin{document}
+
+% ==========================================
+% 报告标题与基本信息
+% ==========================================
+\begin{center}
+    {\heiti\zihao{2} 当代人工智能作业四：Seq2Seq模型的设计与实现}
+
+    \vspace{0.5cm}
+
+    \begin{tabular}{rlrl}
+        课程名称： & 当代人工智能 &
+        实验名称： & Seq2Seq模型的设计与实现 \\
+        学生姓名： & 刘宇轩 &
+        学生学号： & 10245501443 \\
+    \end{tabular}
+\end{center}
+
+\vspace{0.3cm}
+
+\section{实验目的}
+
+本实验围绕序列到序列（Sequence-to-Sequence，Seq2Seq）生成任务，完成模型设计、数据预处理、训练、断点续训、统一评测与结果分析。具体目标如下：
+
+\begin{enumerate}
+    \item 理解编码器--解码器结构以及条件语言模型的基本原理。
+    \item 独立实现并训练基于GRU的无注意力和Bahdanau注意力Seq2Seq模型。
+    \item 使用PyTorch实现包含位置编码、多头注意力、前馈网络、残差连接和层归一化的Transformer。
+    \item 在参数量接近的条件下比较RNN与Transformer的收敛速度、训练耗时、生成质量和错误类型。
+    \item 使用BLEU-1、BLEU-2、BLEU-4、ROUGE-L和BERTScore进行统一测试，并结合定性样例分析模型行为。
+\end{enumerate}
+
+\section{实验环境}
+
+\begin{itemize}
+    \item 操作系统：Windows云电脑
+    \item 编程语言：Python 3.12.10
+    \item 深度学习框架：PyTorch 2.11.0+cu128
+    \item GPU：NVIDIA GeForce RTX 5070，显存12 GB
+    \item 主要依赖：Transformers 4.57.6、datasets 3.6.0、SacreBLEU、ROUGE Score、BERTScore
+    \item 数据集：Multi30k英译德数据，原始划分为训练集29,000句、验证集1,014句、测试集1,000句
+\end{itemize}
+
+\section{实验原理}
+
+\subsection{序列到序列学习}
+
+设源句为 $x=(x_1,\ldots,x_m)$，目标句为 $y=(y_1,\ldots,y_n)$。编码器将源句映射为上下文表示，解码器根据源句条件逐词生成目标句。模型优化目标为
+
+\begin{equation}
+    \mathcal{L}(\theta)
+    =
+    -\sum_{t=1}^{n}
+    \log p_{\theta}\left(y_t\mid y_{<t},x\right).
+\end{equation}
+
+训练时使用教师强制，将参考目标词作为下一步输入；推理时使用贪心解码，将模型当前预测词作为下一步输入。为缓解训练与推理输入不一致的问题，教师强制概率从1.0随训练步数线性衰减到0.0。
+
+\subsection{GRU Seq2Seq与Bahdanau注意力}
+
+GRU通过更新门和重置门控制隐藏状态中的信息保留与更新。本实验的编码器与解码器均为2层单向GRU，嵌入维度为128，隐藏维度为192。无注意力模型仅将编码器末状态作为固定上下文。
+
+Bahdanau注意力在每个解码步计算解码器状态 $s_{t-1}$ 与编码器状态 $h_i$ 的对齐分数：
+
+\begin{equation}
+    e_{ti}=v^{\top}\tanh\left(W_ss_{t-1}+W_hh_i\right),\qquad
+    \alpha_{ti}=\frac{\exp(e_{ti})}{\sum_{j=1}^{m}\exp(e_{tj})}.
+\end{equation}
+
+上下文向量为编码器状态的加权和：
+
+\begin{equation}
+    c_t=\sum_{i=1}^{m}\alpha_{ti}h_i.
+\end{equation}
+
+解码器根据上一目标词、上一状态和动态上下文 $c_t$ 生成当前词。注意力权重 $\alpha_{ti}$ 还可用于观察源词与生成词之间的软对齐关系。
+
+\subsection{Transformer}
+
+Transformer不使用循环结构，而是通过缩放点积注意力建模任意位置之间的依赖：
+
+\begin{equation}
+    \mathrm{Attention}(Q,K,V)
+    =
+    \mathrm{softmax}\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V.
+\end{equation}
+
+编码器采用多头自注意力，解码器使用带因果掩码的自注意力以及编码器--解码器交叉注意力。本实验自行组合词嵌入、正弦位置编码、4层编码器、4层解码器、8个注意力头、维度为1,024的前馈网络、残差连接、层归一化与dropout。解码器输入右移一位，并由线性层输出目标词表概率。
+
+\section{实验方法}
+
+\subsection{数据预处理}
+
+Multi30k始终保持原始训练集、验证集和测试集划分。源句与目标句统一转为小写，使用正则表达式切分单词和标点，并加入句首、句末、填充和未知词元。词表只根据训练集的源句与目标句统计，最小词频为2，最大容量为16,000，最终词表大小为13,629。所有句子截断到64个词元，两个语种共享同一词表，以减少嵌入层参数并保证输出层能够覆盖源语言和目标语言词元。
+
+\subsection{模型配置}
+
+无注意力GRU、带注意力GRU和Transformer均采用学习型词嵌入和共享词表。Transformer的词嵌入与输出层共享权重；两个GRU模型包含独立的词表投影层。三个模型的结构与规模如表~\ref{tab:model} 所示。
+
+\begin{table}[H]
+    \centering
+    \caption{模型结构与参数量}
+    \label{tab:model}
+    \begin{tabular}{lccc}
+        \toprule
+        模型 & 层数与维度 & 参数量 & 占最大参数量的比例 \\
+        \midrule
+        GRU Seq2Seq & 2层GRU，$d_e=128$，$d_h=192$ & 9,699,453 & 89.2\% \\
+        GRU + Attention & 2层GRU + Bahdanau注意力 & 9,773,565 & 89.9\% \\
+        Transformer & 4+4层，$d_{model}=256$，8头 & 10,875,965 & 100.0\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{训练与评测设置}
+
+三个模型使用AdamW优化器、权重衰减0.0001、梯度裁剪阈值1.0、余弦学习率衰减和线性预热。两个GRU模型的初始学习率为0.0012，Transformer为0.0007；标签平滑分别为0.05和0.10。训练使用RTX 5070的BF16混合精度，批大小分别为128和96。每个epoch结束后在验证集上计算损失与BLEU-4，并保存最近两份检查点；连续5轮或6轮没有提升时触发早停，最终测试始终加载验证集最佳检查点。
+
+测试阶段统一采用贪心解码。BLEU-1、BLEU-2和BLEU-4由SacreBLEU在语料级计算；ROUGE-L报告逐句F-measure的均值；BERTScore使用microsoft/deberta-large-mnli的默认参数，并报告平均F1值。
+
+\section{实验结果与分析}
+
+\subsection{训练过程与定量结果}
+
+训练脚本累计记录实际GPU训练与验证耗时，不包含数据下载和人工排错时间。三种模型的最佳验证轮次、训练时间和验证结果如表~\ref{tab:training} 所示，完整损失曲线见图~\ref{fig:curves}。
+
+\begin{table}[H]
+    \centering
+    \caption{训练时间与验证集结果}
+    \label{tab:training}
+    \begin{tabular}{lcccc}
+        \toprule
+        模型 & 参数量 & 训练时间/s & 最佳轮次 & 验证BLEU-4 \\
+        \midrule
+        GRU Seq2Seq & 9,699,453 & 197.5 & 8 & 2.53 \\
+        GRU + Attention & 9,773,565 & 318.9 & 11 & 5.03 \\
+        Transformer & 10,875,965 & 209.7 & 15 & 8.73 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/training_curves.png}
+    \caption{三个模型的训练损失与验证BLEU-4曲线}
+    \label{fig:curves}
+\end{figure}
+
+统一测试集结果如表~\ref{tab:test} 和图~\ref{fig:metrics} 所示。Transformer在五项指标上均取得最高值，带注意力的GRU次之，无注意力GRU最低。
+
+\begin{table}[H]
+    \centering
+    \caption{测试集统一评估结果}
+    \label{tab:test}
+    \begin{tabular}{lccccc}
+        \toprule
+        模型 & BLEU-1 & BLEU-2 & BLEU-4 & ROUGE-L & BERTScore F1 \\
+        \midrule
+        GRU Seq2Seq & 31.53 & 14.38 & 1.94 & 0.455 & 0.682 \\
+        GRU + Attention & 37.59 & 20.42 & 4.88 & 0.585 & 0.735 \\
+        \textbf{Transformer} & \textbf{43.18} & \textbf{26.06} & \textbf{7.81} & \textbf{0.659} & \textbf{0.785} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{figures/test_metrics.png}
+    \caption{三种模型测试指标对比，ROUGE-L和BERTScore按百分制换算展示}
+    \label{fig:metrics}
+\end{figure}
+
+\subsection{模型比较}
+
+在参数量接近的条件下，注意力对循环模型产生了稳定收益。与无注意力GRU相比，带Bahdanau注意力的模型测试BLEU-4由1.94提高到4.88，增加2.94；ROUGE-L由0.455提高到0.585，BERTScore F1由0.682提高到0.735。固定上下文迫使解码器把整个源句压缩进单一状态，而加性注意力允许每个解码步重新访问所有编码器状态，因此能够持续保留名词、动词和短语边界信息。
+
+Transformer相对带注意力GRU的BLEU-4进一步提高2.93，ROUGE-L提高0.074，BERTScore F1提高0.050。其优势在训练曲线上更明显：Transformer从第2轮起验证BLEU-4已超过5.0，第15轮达到8.73；带注意力的GRU直到第11轮才达到峰值5.03。Transformer每个epoch约需9秒，带注意力GRU约需19秒，说明自注意力并行计算在短句生成任务上同时改善了收敛速度与训练吞吐。
+
+Transformer的训练损失从6.69持续下降到1.83，而验证损失在第15轮后基本维持在2.52--2.53，验证BLEU-4也在第15轮后进入平台期，表明后期训练主要拟合训练集。带注意力GRU更早出现类似现象，其训练损失在第11轮后回升，验证损失也由2.555上升到2.636。早停保留第11轮最佳检查点，避免了过拟合参数进入最终测试。
+
+\subsection{生成样例与注意力可视化}
+
+表~\ref{tab:examples} 给出两条由不同模型实际生成的测试译文。样例1中，无注意力GRU只生成不完整且语义偏离的短句；带注意力GRU理解了“roof of a house”的部分结构，但插入错误词；Transformer完整生成“leute reparieren das dach eines hauses”，与参考译文的词序和词形基本一致。样例2中，Transformer正确保留“straße”“interessanten”“platz”和“säulen”等关键语义信息，而循环模型出现遗漏和词义替换。
+
+\begin{table}[H]
+    \centering
+    \caption{测试集生成样例}
+    \label{tab:examples}
+    \small
+    \begin{tabular}{p{0.16\textwidth}p{0.78\textwidth}}
+        \toprule
+        项目 & 内容 \\
+        \midrule
+        输入 & People are fixing the roof of a house. \\
+        参考 & Leute Reparieren Das Dach eines Hauses. \\
+        GRU Seq2Seq & leute klettern auf einer. \\
+        GRU + Attention & leute, die aus dem dach eines hauses. \\
+        Transformer & leute reparieren das dach eines hauses. \\
+        \midrule
+        输入 & A road next to an interesting place with lots of pillars. \\
+        参考 & Eine Straße neben einem interessanten Ort mit vielen Säulen. \\
+        GRU Seq2Seq & ein ist mit einem, um eine zu. \\
+        GRU + Attention & eine straße neben einem voller bilder. \\
+        Transformer & eine straße neben einem interessanten platz mit vielen säulen. \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+图~\ref{fig:attention} 展示带注意力GRU在一个测试样本上的词元级权重。生成“leute”时，模型主要关注源词“people”；生成“sitzen”时关注“sit”，后续动词与介词也集中在相应源位置附近。注意力从早期的局部对应逐步转移，说明对齐信息不是固定上下文，而是随解码状态动态变化。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.94\textwidth]{figures/attention_heatmap.png}
+    \caption{带注意力GRU的Bahdanau注意力热力图}
+    \label{fig:attention}
+\end{figure}
+
+\subsection{错误类型分析}
+
+BLEU对词形和表面顺序最敏感。即使生成译文表达相同含义，只要名词大小写、冠词或词序不同，匹配的n-gram就会减少，因此BLEU-4的模型间差异大于BERTScore差异。ROUGE-L主要反映最长公共子序列，更关注内容词是否按合理顺序保留。BERTScore通过DeBERTa上下文嵌入匹配词义，对翻译改写和同义词更宽容，但仍要求句子包含足够语义内容。
+
+从样例可以看出三类典型错误：第一是词义替换，例如将“fixing”生成“klettern”；第二是内容遗漏，例如样例2中无注意力模型只保留源句的零散功能词；第三是句法结构不完整。带注意力模型减少了完全遗漏，但会把相关短语拼接为不自然结构。Transformer在词形、语序和关键实体保留方面更稳定，说明交叉注意力对短语级组合更有效。
+
+\section{讨论}
+
+本实验的对照结果表明，注意力机制是循环Seq2Seq性能提升的主要来源。两个GRU模型参数量仅相差约7.4万，带注意力版本的BLEU-4却提高约1.5倍，说明收益并非来自参数扩张。加入注意力后每轮耗时由约14秒增加到约19秒，这是保存全部编码器状态并逐步计算对齐分数的代价，但生成质量明显更高。
+
+Transformer的优势来自完全可并行的注意力计算以及编码器、解码器堆叠。虽然Transformer的参数略多，但其每轮训练时间反而最短，并在更早轮次超过两个循环模型。与“Transformer一定优于RNN”的概念性结论相比，本实验更准确的观察是：在本数据规模与训练预算下，Transformer的归纳偏置和优化路径更适合短句翻译，能同时获得更高的BLEU、ROUGE-L和BERTScore。
+
+实验仍存在局限。第一，仅使用单一随机种子，模型间较小的差异可能受初始化影响；第二，采用词级词表，未使用BPE等子词切分，德语复合词和未登录词会降低生成质量；第三，解码只使用贪心搜索，束搜索、长度惩罚与重复惩罚尚未比较；第四，超参数依据验证集表现人工选择，没有进行完整网格搜索或显著性检验。后续可使用3个随机种子报告均值与标准差，并进一步比较BPE、束搜索、dropout、标签平滑、注意力头和模型深度。
+
+\section{实验总结}
+
+本实验完成了Multi30k上的GRU Seq2Seq、Bahdanau注意力GRU和轻量Transformer的实现、训练与统一评测。三个模型参数量处于约970万到1,090万的相近范围；测试BLEU-4分别为1.94、4.88和7.81，ROUGE-L分别为0.455、0.585和0.659，BERTScore F1分别为0.682、0.735和0.785。Transformer取得了最好的生成质量和最快的单轮训练速度，注意力机制显著改善了循环模型的长距离信息访问能力。
+
+通过训练曲线、统一指标、实际输出和注意力热力图可以确认，模型差异并非抽象概念：固定上下文导致信息瓶颈，动态注意力改善了源词对齐，而Transformer的并行注意力与更充分的训练机会进一步提高了词形、词序和语义保留能力。项目实现了固定随机种子、版本记录、模型与配置指纹校验、原子检查点保存和自动续训，实验结果可由源码和配置复现。
+
+\begin{thebibliography}{9}
+
+\bibitem{cho2014learning}
+Cho K, van Merriënboer B, Gulcehre C, et al.
+Learning Phrase Representations using RNN Encoder-Decoder for Statistical Machine Translation.
+EMNLP, 2014.
+
+\bibitem{sutskever2014sequence}
+Sutskever I, Vinyals O, Le Q V.
+Sequence to Sequence Learning with Neural Networks.
+NeurIPS, 2014.
+
+\bibitem{bahdanau2015neural}
+Bahdanau D, Cho K, Bengio Y.
+Neural Machine Translation by Jointly Learning to Align and Translate.
+ICLR, 2015.
+
+\bibitem{vaswani2017attention}
+Vaswani A, Shazeer N, Parmar N, et al.
+Attention Is All You Need.
+NeurIPS, 2017.
+
+\bibitem{elliott2016multi30k}
+Elliott D, Frank S, Sima'an K, Specia L.
+Multi30k: Multilingual English-German Image Descriptions.
+ACL Workshop, 2016.
+
+\bibitem{zhang2020bertscore}
+Zhang T, Kishore V, Wu F, Weinberger K Q, Artzi Y.
+BERTScore: Evaluating Text Generation with BERT.
+ICLR, 2020.
+
+\end{thebibliography}
+
+\end{document}

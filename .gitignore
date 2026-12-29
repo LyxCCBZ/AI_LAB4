@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local experiment outputs
+artifacts/
+data/raw/
+data/processed/
+cache/
+runs/
+*.log
+
+# Model checkpoints and large files
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.parquet
+*.jsonl
+*.zip
+
+# Local credentials and settings
+.env
+.env.*
+rclone.conf
+*.pem
+*.key
